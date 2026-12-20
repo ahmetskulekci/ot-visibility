@@ -1,0 +1,213 @@
+"""Validate fixtures and attribute observations to declared devices."""
+
+from collections import defaultdict
+from ipaddress import ip_address
+import json
+import re
+
+from .goose import verifies_goose
+
+
+class InputError(ValueError):
+    """A fixture cannot be read or violates the input contract."""
+
+
+_ADDRESS_FIELDS = ("ip", "mac")
+_MAC_ADDRESS = re.compile(
+    r"(?:[0-9a-f]{2}(?::[0-9a-f]{2}){5}|[0-9a-f]{2}(?:-[0-9a-f]{2}){5}"
+    r"|[0-9a-f]{4}(?:\.[0-9a-f]{4}){2}|[0-9a-f]{12})",
+    re.ASCII | re.IGNORECASE,
+)
+_OBSERVED_FIELDS = {
+    "port": ("port", "label"),
+    "arp": (),
+    "ethernet": ("ethertype",),
+}
+
+
+def _read_fixture(path):
+    try:
+        with path.open(encoding="utf-8") as stream:
+            fixture = json.load(stream, parse_constant=_invalid_constant)
+    except OSError as error:
+        raise InputError(f"{path}: {error.strerror}") from error
+    except UnicodeDecodeError as error:
+        raise InputError(f"{path}: expected UTF-8 input") from error
+    except json.JSONDecodeError as error:
+        raise InputError(
+            f"{path}:{error.lineno}:{error.colno}: {error.msg}"
+        ) from error
+    except InputError as error:
+        raise InputError(f"{path}: {error}") from error
+    except (ValueError, RecursionError) as error:
+        raise InputError(f"{path}: could not decode JSON: {error}") from error
+
+    if not isinstance(fixture, dict):
+        raise InputError(f"{path}: expected a JSON object")
+    return fixture
+
+
+def _invalid_constant(token):
+    raise InputError(f"{token} is not a JSON value")
+
+
+def _string(value, field):
+    if not isinstance(value, str):
+        raise InputError(f"{field} must be a string")
+    try:
+        value.encode("utf-8")
+    except UnicodeEncodeError as error:
+        raise InputError(f"{field} must contain valid Unicode") from error
+    return value
+
+
+def _addresses(row):
+    addresses = {}
+    if "ip" in row:
+        value = _string(row["ip"], "ip")
+        try:
+            addresses["ip"] = ip_address(value)
+        except ValueError as error:
+            raise InputError("ip must be an IPv4 or IPv6 address") from error
+    if "mac" in row:
+        value = _string(row["mac"], "mac")
+        if not _MAC_ADDRESS.fullmatch(value):
+            raise InputError("mac must be a 48-bit MAC address")
+        addresses["mac"] = bytes.fromhex(re.sub(r"[:.\-]", "", value))
+    if not addresses:
+        raise InputError("ip or mac is required")
+    return addresses
+
+
+def _uint16(row, field):
+    value = row.get(field)
+    if type(value) is not int or not 0 <= value <= 0xFFFF:
+        raise InputError(f"{field} must be an integer from 0 to 65535")
+
+
+def _device_key(row, segment):
+    device_id = _string(row.get("id"), "id")
+    _string(row.get("role"), "role")
+    protocols = row.get("declared_protocols")
+    if not isinstance(protocols, list):
+        raise InputError("declared_protocols must be an array of strings")
+    for protocol in protocols:
+        _string(protocol, "declared_protocols entry")
+    return segment, device_id
+
+
+def _observation_key(row, segment):
+    source = _string(row.get("source"), "source")
+    reference = _string(row.get("reference"), "reference")
+    kind = _string(row.get("kind"), "kind")
+    if kind == "port":
+        _uint16(row, "port")
+        _string(row.get("label"), "label")
+    elif kind == "arp":
+        if "ip" not in row or "mac" not in row:
+            raise InputError("arp requires both ip and mac")
+    elif kind == "ethernet":
+        _uint16(row, "ethertype")
+        if "frame_hex" in row:
+            _string(row["frame_hex"], "frame_hex")
+    else:
+        raise InputError("kind must be port, arp or ethernet")
+    return segment, source, reference
+
+
+def _collect(path, fixture, field, records, get_key):
+    rows = fixture.get(field)
+    if not isinstance(rows, list):
+        raise InputError(f"{path}: {field} must be an array")
+
+    for index, row in enumerate(rows):
+        try:
+            if not isinstance(row, dict):
+                raise InputError("expected an object")
+            segment = _string(row.get("segment"), "segment")
+            addresses = _addresses(row)
+            key = get_key(row, segment)
+            if key in records:
+                previous, _ = records[key]
+                if json.dumps(row, sort_keys=True) != json.dumps(previous, sort_keys=True):
+                    raise InputError("conflicting reuse of record key")
+            else:
+                records[key] = (row, addresses)
+        except InputError as error:
+            raise InputError(f"{path}: {field}[{index}]: {error}") from error
+
+
+def _match(segment, observed_addresses, address_index, devices):
+    hits = [
+        address_index.get((segment, address), set())
+        for address in observed_addresses.values()
+    ]
+    # Conflicting identifiers leave the observation unattributed.
+    if len(hits) == 2 and all(hits) and hits[0].isdisjoint(hits[1]):
+        return None
+
+    compatible = []
+    for key in set().union(*hits):
+        _, declared_addresses = devices[key]
+        if all(
+            declared_addresses.get(field, address) == address
+            for field, address in observed_addresses.items()
+        ):
+            compatible.append(key)
+    return compatible[0] if len(compatible) == 1 else None
+
+
+def analyze(paths):
+    """Return the stable report for the supplied fixture paths."""
+    devices = {}
+    observations = {}
+    for path in paths:
+        fixture = _read_fixture(path)
+        _collect(path, fixture, "devices", devices, _device_key)
+        _collect(path, fixture, "observations", observations, _observation_key)
+
+    address_index = defaultdict(set)
+    device_rows = {}
+    for key, (device, addresses) in sorted(devices.items()):
+        segment, device_id = key
+        for address in addresses.values():
+            address_index[segment, address].add(key)
+        device_rows[key] = {
+            "id": device_id,
+            "segment": segment,
+            "expected_role": device["role"],
+            "declared_protocols": device["declared_protocols"],
+            "observed_traffic": [],
+            "verified_protocols": [],
+        }
+
+    unmatched = []
+    goose_evidence = defaultdict(list)
+    for (segment, source, reference), (observation, addresses) in sorted(
+        observations.items()
+    ):
+        kind = observation["kind"]
+        fields = ("segment", "source", "reference", "kind", *_ADDRESS_FIELDS)
+        fields += _OBSERVED_FIELDS[kind]
+        evidence = {field: observation[field] for field in fields if field in observation}
+        key = _match(segment, addresses, address_index, devices)
+        if key is None:
+            unmatched.append(evidence)
+            continue
+
+        device_rows[key]["observed_traffic"].append(evidence)
+        if kind == "ethernet" and verifies_goose(
+            observation.get("frame_hex"), addresses.get("mac"), observation["ethertype"]
+        ):
+            goose_evidence[key].append({"source": source, "reference": reference})
+
+    for key, evidence in goose_evidence.items():
+        device_rows[key]["verified_protocols"].append(
+            {"protocol": "GOOSE", "evidence": evidence}
+        )
+
+    return {
+        "schema_version": 1,
+        "devices": list(device_rows.values()),
+        "unmatched_observations": unmatched,
+    }
