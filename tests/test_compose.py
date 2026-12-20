@@ -1,3 +1,4 @@
+import importlib.util
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 from textwrap import dedent
@@ -5,14 +6,14 @@ import traceback
 import unittest
 
 from ot_visibility.analysis import InputError
-from ot_visibility.compose import load_compose
 
 
+@unittest.skipUnless(importlib.util.find_spec("yaml"), "install the compose extra")
 class ComposeTests(unittest.TestCase):
     def load(self, source):
-        with NamedTemporaryFile(
-            mode="w", encoding="utf-8", suffix=".yaml", dir=Path(__file__).resolve().parent
-        ) as fixture:
+        from ot_visibility.compose import load_compose
+
+        with NamedTemporaryFile(mode="w", encoding="utf-8", suffix=".yaml") as fixture:
             fixture.write(dedent(source).lstrip("\n"))
             fixture.flush()
             path = Path(fixture.name)

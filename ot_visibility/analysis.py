@@ -26,10 +26,10 @@ _OBSERVED_FIELDS = {
 }
 
 
-def _read_fixture(path):
+def _read_json(path):
     try:
         with path.open(encoding="utf-8") as stream:
-            fixture = json.load(stream, parse_constant=_invalid_constant)
+            return json.load(stream, parse_constant=_invalid_constant)
     except OSError as error:
         raise InputError(f"{path}: {error.strerror}") from error
     except UnicodeDecodeError as error:
@@ -43,6 +43,9 @@ def _read_fixture(path):
     except (ValueError, RecursionError) as error:
         raise InputError(f"{path}: could not decode JSON: {error}") from error
 
+
+def _read_fixture(path):
+    fixture = _read_json(path)
     if not isinstance(fixture, dict):
         raise InputError(f"{path}: expected a JSON object")
     return fixture
