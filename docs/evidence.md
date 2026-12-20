@@ -41,7 +41,7 @@ Each element of `observations` is an object with the following common fields:
 | `segment` | string | Yes | Segment scope for deduplication and matching. |
 | `source` | string | Yes | Observation source identifier. |
 | `reference` | string | Yes | Observation reference within `source`. |
-| `kind` | string | Yes | One of `port`, `arp`, or `ethernet`. |
+| `kind` | string | Yes | One of `port`, `arp`, `asset`, or `ethernet`. |
 | `ip` | string | Conditional | Valid IPv4 or IPv6 address. |
 | `mac` | string | Conditional | Valid 48-bit MAC address. |
 
@@ -54,6 +54,7 @@ Kind-specific fields and semantics:
 
 - `port`: requires integer `port` (`0` to `65535`; booleans rejected) and string `label`. External labels are hints, including an AtomICS S7 label for TCP 102. `port` observations never verify an application protocol.
 - `arp`: requires both `ip` and `mac`. Establishes visibility for the observed IP/MAC pair without application protocol verification.
+- `asset`: records an inventory sighting. Optional fields are `hostname`, `vendor`, `first_seen`, and `last_seen` strings, plus `sources`, `services_protocols`, and `versioning` string arrays. It carries no protocol verification.
 - `ethernet`: requires integer `ethertype` (`0` to `65535`; booleans rejected) and optional string `frame_hex` containing the complete raw Ethernet frame in hexadecimal. `frame_hex` may be omitted. Bare EtherType observations remain observations without protocol verification.
 
 ## Device Matching and Attribution
@@ -132,6 +133,7 @@ Each observation row retains:
 - `segment`, `source`, `reference`, `kind`
 - `ip` and `mac`, when present in the input observation
 - `port` and `label` for `port` observations
+- The allowlisted inventory metadata for `asset` observations, when present
 - `ethertype` for `ethernet` observations
 
 Input packet bytes (`frame_hex`) are never printed in the output.
