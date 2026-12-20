@@ -21,6 +21,7 @@ _MAC_ADDRESS = re.compile(
 _OBSERVED_FIELDS = {
     "port": ("port", "label"),
     "arp": (),
+    "asset": ("hostname", "vendor", "first_seen", "last_seen", "sources", "services_protocols", "versioning"),
     "ethernet": ("ethertype",),
 }
 
@@ -106,12 +107,22 @@ def _observation_key(row, segment):
     elif kind == "arp":
         if "ip" not in row or "mac" not in row:
             raise InputError("arp requires both ip and mac")
+    elif kind == "asset":
+        for field in ("hostname", "vendor", "first_seen", "last_seen"):
+            if field in row:
+                _string(row[field], field)
+        for field in ("sources", "services_protocols", "versioning"):
+            if field in row:
+                if not isinstance(row[field], list):
+                    raise InputError(f"{field} must be an array of strings")
+                for value in row[field]:
+                    _string(value, field)
     elif kind == "ethernet":
         _uint16(row, "ethertype")
         if "frame_hex" in row:
             _string(row["frame_hex"], "frame_hex")
     else:
-        raise InputError("kind must be port, arp or ethernet")
+        raise InputError("kind must be port, arp, asset or ethernet")
     return segment, source, reference
 
 
@@ -159,10 +170,14 @@ def _match(segment, observed_addresses, address_index, devices):
 
 def analyze(paths):
     """Return the stable report for the supplied fixture paths."""
+    return analyze_sources((path, _read_fixture(path)) for path in paths)
+
+
+def analyze_sources(sources):
+    """Compare normalized device declarations and observations."""
     devices = {}
     observations = {}
-    for path in paths:
-        fixture = _read_fixture(path)
+    for path, fixture in sources:
         _collect(path, fixture, "devices", devices, _device_key)
         _collect(path, fixture, "observations", observations, _observation_key)
 

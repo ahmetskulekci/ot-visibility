@@ -1,6 +1,6 @@
 # OT Visibility
 
-Offline Python CLI that separates declared device topology, observed traffic, and protocol verification. This PoC processes local, synthetic UTF-8 JSON fixtures using the Python standard library, with no live discovery, sockets, external processes, or input mutation.
+Offline Python CLI that separates declared device topology, observed traffic, and protocol verification. Run the fixture analyzer with the Python standard library. Install the Compose extra to compare a saved Docker Compose topology with an AtomICS asset export. Both commands read local files.
 
 ## Quickstart
 
@@ -19,6 +19,20 @@ python3 -m venv .venv
 ```
 
 The command writes deterministic UTF-8 JSON to stdout and exits with status `0`. Invalid input exits with status `2` and writes a diagnostic message to stderr.
+
+## Compare Compose with an AtomICS Export
+
+```sh
+.venv/bin/python -m pip install '.[compose]'
+.venv/bin/ot-visibility compare \
+  --compose path/to/compose.yaml \
+  --atomics path/to/atomics_assets.json \
+  --segment station
+```
+
+Set `--segment` to the logical Compose network represented by the AtomICS export. The report lists topology entries that match the export, entries absent from that export, and entries on other networks. Services without a static IP or MAC appear under `unaddressed_topology`. A missing observation describes coverage of the input export. It provides no evidence about current device availability.
+
+AtomICS port labels, including a TCP 102 S7 label, remain observations. See the [adapter contract](docs/evidence.md#compose-and-atomics-adapters) for input fields and Compose metadata.
 
 ## Synthetic Fixtures and Expected Output
 
@@ -82,13 +96,13 @@ See [docs/evidence.md](docs/evidence.md) for the complete fixture schema, matchi
 ## Testing
 
 ```sh
-python3 -m unittest discover -s tests -v
+# With the Compose extra installed, this includes adapter tests.
+.venv/bin/python -m unittest discover -s tests -v
 ```
 
 ## Current Scope
 
-- Offline analysis of local, synthetic UTF-8 JSON fixtures.
-- Python 3.12+ standard library only, with read-only file access and no network or subprocess calls.
-- No direct import of Compose, PCAP, Zeek, or AtomICS disk formats.
+- Offline analysis of local fixtures, Compose service declarations, and AtomICS Asset Register JSON.
+- Direct PCAP and Zeek file imports are outside the current scope.
 - GOOSE verification supports untagged Ethernet frames with definite short-form BER lengths. VLAN-tagged frames and unsupported BER lengths remain observations.
 - No S7 or MMS protocol verification.

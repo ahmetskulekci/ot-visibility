@@ -148,6 +148,33 @@ No S7 or MMS verification is emitted from a device declaration, port number, ext
 ## Scope Boundaries
 
 - Operates offline on local, synthetic UTF-8 JSON fixtures.
-- Performs no live network discovery and does not read Compose, PCAP, Zeek, or AtomICS files directly.
+- The fixture analyzer consumes normalized JSON. The comparison command supports saved Compose and AtomICS inputs.
 - Supports untagged Ethernet GOOSE frames with definite short-form BER lengths only.
 - Performs no S7 or MMS verification.
+
+## Compose and AtomICS Adapters
+
+`compare` reads one Compose YAML document and one AtomICS Asset Register JSON array. The required `--segment` argument is the Compose network name represented by the export. IP and MAC attribution always includes this network.
+
+Compose supplies service names and network attachments. Static address records feed the matcher and appear in each comparison row as `topology_addresses`. Services without a concrete static address appear in `unaddressed_topology`. For dual-stack attachments the current model keeps IPv4 when both addresses are present. Compose environment values, volume configuration, and Docker runtime state are outside the import contract. The command reads the file as supplied, without Compose merge or variable interpolation.
+
+To declare a device role and expected protocols, add optional service metadata:
+
+```yaml
+services:
+  example-relay:
+    x-ot-visibility:
+      role: Protection relay
+      protocols: [MMS, GOOSE]
+    networks:
+      station:
+        ipv4_address: 192.0.2.50
+```
+
+The AtomICS adapter emits a host observation and one port observation per reported port. Source labels, asset metadata, and port labels describe what the export contains. The report preserves the distinction between attribution to a declared service and verification of a protocol.
+
+| Visibility | Meaning |
+| --- | --- |
+| `observed` | Asset or port evidence was matched to the topology entry. |
+| `not_in_export` | A topology entry on the export network had no matching record in this file. |
+| `outside_export_segment` | The topology entry is attached to a different network. |
