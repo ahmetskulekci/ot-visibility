@@ -1,0 +1,22 @@
+{
+  "devices": [
+    {
+      "id": "E02",
+      "segment": "bay-lan",
+      "role": "Kesici",
+      "ip": "192.0.2.22",
+      "mac": "02:00:5e:10:00:22",
+      "declared_protocols": []
+    }
+  ],
+  "observations": [
+    {
+      "segment": "bay-lan",
+      "source": "arp-cache",
+      "reference": "arp-e02-01",
+      "ip": "192.0.2.22",
+      "mac": "02:00:5e:10:00:22",
+      "kind": "arp"
+    }
+  ]
+}

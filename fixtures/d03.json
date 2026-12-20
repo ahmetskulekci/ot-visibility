@@ -1,0 +1,43 @@
+{
+  "devices": [
+    {
+      "id": "D03",
+      "segment": "bay-lan",
+      "role": "Koruma IED",
+      "ip": "192.0.2.13",
+      "mac": "02:00:5e:10:00:03",
+      "declared_protocols": [
+        "MMS",
+        "GOOSE"
+      ]
+    }
+  ],
+  "observations": [
+    {
+      "segment": "bay-lan",
+      "source": "atomics",
+      "reference": "atomics-d03-tcp102",
+      "ip": "192.0.2.13",
+      "kind": "port",
+      "port": 102,
+      "label": "AtomICS TCP/102 S7"
+    },
+    {
+      "segment": "bay-lan",
+      "source": "l2-metadata",
+      "reference": "d03-ethertype-88b8",
+      "mac": "02:00:5e:10:00:03",
+      "kind": "ethernet",
+      "ethertype": 35000
+    },
+    {
+      "segment": "bay-lan",
+      "source": "l2-capture",
+      "reference": "d03-goose-frame-01",
+      "mac": "02:00:5e:10:00:03",
+      "kind": "ethernet",
+      "ethertype": 35000,
+      "frame_hex": "010ccd01000102005e10000388b80001006900000000615f80144430334945442f4c4c4e3024474f246763623031810207d082144430334945442f4c4c4e30246473476f6f736531830c4430335f474f4f53455f30318408660000000000000a8501018601018701008801018901008a0101ab03830100"
+    }
+  ]
+}
