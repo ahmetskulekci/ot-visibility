@@ -1,0 +1,16 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ot-visibility"
+version = "0.1.0"
+description = "Offline CLI for comparing OT topology, traffic observations, and protocol evidence"
+readme = "README.md"
+requires-python = ">=3.12"
+
+[project.scripts]
+ot-visibility = "ot_visibility.__main__:main"
+
+[tool.setuptools.packages.find]
+include = ["ot_visibility"]

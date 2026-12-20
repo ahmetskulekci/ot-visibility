@@ -4,10 +4,18 @@ Offline Python CLI that separates declared device topology, observed traffic, an
 
 ## Quickstart
 
-Requires Python 3.12 or newer with no third-party dependencies.
+Run the PoC from the repository with Python 3.12 or newer. The CLI uses the Python standard library.
 
 ```sh
 python3 -m ot_visibility analyze fixtures/d03.json fixtures/hes-ied.json fixtures/e02.json
+```
+
+To install the `ot-visibility` command in a virtual environment:
+
+```sh
+python3 -m venv .venv
+.venv/bin/python -m pip install .
+.venv/bin/ot-visibility analyze fixtures/d03.json fixtures/hes-ied.json fixtures/e02.json
 ```
 
 The command writes deterministic UTF-8 JSON to stdout and exits with status `0`. Invalid input exits with status `2` and writes a diagnostic message to stderr.
