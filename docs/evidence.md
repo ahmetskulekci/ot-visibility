@@ -86,7 +86,7 @@ Protocol verification runs only on uniquely attributed `ethernet` observations w
 
 The APDU begins immediately after the 8-byte GOOSE fixed header:
 
-- Definite short-form BER lengths only (`length < 128`). Long-form and indefinite BER lengths are unsupported.
+- Short form encodes lengths below 128. Minimal definite long form uses one or two length bytes. Indefinite, overlong, and truncated encodings fail verification.
 - Reserved BER identifiers (`0x00`, `0x20`) and invalid, nonminimal, or incomplete high-tag numbers are rejected.
 - The APDU must contain a single application wrapper TLV with tag `0x61` and no trailing bytes.
 - Inside `0x61`, tags must be unique and appear in exact order:
@@ -127,6 +127,7 @@ Each entry in `devices` contains:
 - `declared_protocols`
 - `observed_traffic` (sorted by `(segment, source, reference)`)
 - `verified_protocols`
+- `observed_flows` when the device has attributed TCP or UDP observations
 
 ### Observed Traffic and Unmatched Rows
 
@@ -154,7 +155,7 @@ No S7 or MMS verification is emitted from a device declaration, port number, ext
 
 - Operates offline on local, synthetic UTF-8 JSON fixtures.
 - The fixture analyzer consumes normalized JSON. The comparison command supports saved Compose, AtomICS, PCAP, and Zeek inputs.
-- Supports short-form BER GOOSE over untagged or singly 802.1Q-tagged Ethernet.
+- Supports minimal definite-length BER GOOSE over untagged or singly 802.1Q-tagged Ethernet.
 - Performs no S7 or MMS verification.
 
 ## Saved Observation Adapters
@@ -189,3 +190,7 @@ PCAP and PCAPNG are read as Ethernet capture files. The adapter records ARP send
 Zeek input is a saved `conn.log` in JSON Lines format. TCP and UDP entries contribute one directional observation for each endpoint, carrying the Zeek connection ID and service label where present. These labels remain observations. Captured application payloads are excluded from the JSON report. When both PCAP and Zeek inputs are supplied, their evidence rows retain their source and reference. The CLI does not sum them into a packet or connection total.
 
 Pass `--capture-id` when the PCAP and Zeek inputs represent the same capture. The caller supplies this label. It is copied to PCAP and Zeek observations. ARP evidence for an explicit capture ID stays in that capture's segment. Without an ID, a single-PCAP comparison retains local ARP attribution within that input.
+
+## Directional Flow Summary
+
+`observed_flows` groups a device's flow evidence by local IP, local port, peer IP, peer port, transport, and capture scope. An explicit capture ID can link PCAP and Zeek evidence. Without one, grouping stays within each source. The two endpoint directions remain separate, and each summary carries its input references, source names, service hints, and available observation time bounds. It is a grouped evidence view. Multiple connection instances can share the same tuple, so this view supplies no packet or connection total.

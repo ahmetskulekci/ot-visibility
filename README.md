@@ -44,7 +44,7 @@ AtomICS port labels, including a TCP 102 S7 label, remain observations. To work 
   --capture-id station-observation-01
 ```
 
-Use `--capture-id` to label a PCAP and the Zeek log made from that capture. Each source keeps its own evidence rows. Pass `--atomics`, `--pcap`, or `--zeek` in any combination. Point them at observations from the same segment. Zeek input is `conn.log` in JSON Lines format. The report preserves PCAP and Zeek as separate evidence sources even when Zeek processed the same capture. See the [adapter contract](docs/evidence.md#saved-observation-adapters) for input fields and Compose metadata.
+Use `--capture-id` to label a PCAP and the Zeek log made from that capture. Each source keeps its evidence rows. Device reports also include a directional flow summary that combines matching PCAP and Zeek observations with the same capture ID. Pass `--atomics`, `--pcap`, or `--zeek` in any combination. Point them at observations from the same segment. Zeek input is `conn.log` in JSON Lines format. The report preserves PCAP and Zeek as separate evidence sources even when Zeek processed the same capture. See the [adapter contract](docs/evidence.md#saved-observation-adapters) for input fields and Compose metadata.
 
 ## Synthetic Fixtures and Expected Output
 
@@ -116,5 +116,5 @@ See [docs/evidence.md](docs/evidence.md) for the complete fixture schema, matchi
 ## Current Scope
 
 - Offline analysis of local fixtures, Compose, AtomICS Asset Register JSON, Ethernet PCAP/PCAPNG and Zeek JSON Lines.
-- GOOSE verification supports untagged and singly 802.1Q-tagged Ethernet frames with definite short-form BER lengths.
+- GOOSE verification supports untagged and singly 802.1Q-tagged Ethernet frames with minimal definite short-form and long-form BER lengths.
 - No S7 or MMS protocol verification.
