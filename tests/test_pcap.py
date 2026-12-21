@@ -6,11 +6,17 @@ from ipaddress import ip_address
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-import dpkt
-
 from ot_visibility.analysis import InputError
 from ot_visibility.goose import verifies_goose
-from ot_visibility.pcap import load_pcap
+
+try:
+    import dpkt
+except ModuleNotFoundError as error:
+    if error.name != "dpkt":
+        raise
+    dpkt = None
+else:
+    from ot_visibility.pcap import load_pcap
 
 
 _SOURCE = bytes.fromhex("020000000001")
@@ -70,6 +76,7 @@ def _padded(frame):
     return frame + b"\0" * (-len(frame) % 4)
 
 
+@unittest.skipUnless(dpkt is not None, "install the pcap extra")
 class PcapTest(unittest.TestCase):
     def _load(self, capture):
         with TemporaryDirectory(dir=Path.cwd()) as directory:
