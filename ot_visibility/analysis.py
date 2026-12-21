@@ -6,6 +6,7 @@ import json
 from math import isfinite
 import re
 
+from .flows import summarize_flows
 from .goose import verifies_goose
 
 
@@ -287,6 +288,11 @@ def analyze_sources(sources, *, same_pcap=False):
         device_rows[key]["verified_protocols"].append(
             {"protocol": "GOOSE", "evidence": evidence}
         )
+
+    for device in device_rows.values():
+        flows = summarize_flows(device["observed_traffic"])
+        if flows:
+            device["observed_flows"] = flows
 
     return {
         "schema_version": 1,
