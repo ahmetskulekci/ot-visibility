@@ -44,7 +44,7 @@ AtomICS port labels, including a TCP 102 S7 label, remain observations. To work 
   --capture-id station-observation-01
 ```
 
-Use `--capture-id` to label a PCAP and the Zeek log made from that capture. Each source keeps its evidence rows. Device reports also include a directional flow summary that combines matching PCAP and Zeek observations with the same capture ID. Pass `--atomics`, `--pcap`, or `--zeek` in any combination. Point them at observations from the same segment. Zeek input is `conn.log` in JSON Lines format. The report preserves PCAP and Zeek as separate evidence sources even when Zeek processed the same capture. See the [adapter contract](docs/evidence.md#saved-observation-adapters) for input fields and Compose metadata.
+Use `--capture-id` to label a PCAP and the Zeek log made from that capture. Each source keeps its evidence rows. Device reports also include a directional flow summary that combines matching PCAP and Zeek observations with the same capture ID. Repeat `--atomics`, `--pcap`, or `--zeek` to combine files from the same segment. When a source has multiple files, references remain scoped to each file. Use an explicit capture ID with at most one PCAP and one Zeek file. Zeek input is `conn.log` in JSON Lines format. The report preserves PCAP and Zeek as separate evidence sources even when Zeek processed the same capture. See the [adapter contract](docs/evidence.md#saved-observation-adapters) for input fields and Compose metadata.
 
 ## Synthetic Fixtures and Expected Output
 

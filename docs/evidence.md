@@ -20,7 +20,8 @@ Each element of `devices` is an object with the following fields:
 | `segment` | string | Yes | Segment scope for key uniqueness and address matching. |
 | `role` | string | Yes | Reported as `expected_role` in output. |
 | `declared_protocols` | array of strings | Yes | Preserved verbatim in output. |
-| `ip` | string | Conditional | Valid IPv4 or IPv6 address. |
+| `ip` | string | Conditional | Primary IPv4 or IPv6 address. |
+| `ipv6` | string | No | Additional IPv6 address for a device with an IPv4 primary address. |
 | `mac` | string | Conditional | Valid 48-bit MAC address. |
 
 Constraints:
@@ -64,7 +65,7 @@ Kind-specific fields and semantics:
 Attribution is exact and segment-scoped:
 
 1. Observed `ip` and `mac` values are normalized (parsed IP object; 6-byte MAC value) and looked up only among devices declared in the same `segment`.
-2. A declared device is compatible when at least one observed address matches a declared address on that device and every observed address either equals the device's declared value for that field or corresponds to a field omitted on the device declaration.
+2. A declared device must match at least one observed address. A dual-stack device can match through either IP family. A conflicting declared MAC keeps the observation unattributed.
 3. If an observation includes both `ip` and `mac`, and each address matches a non-empty set of devices with no overlap between the two sets, attribution is ambiguous and the observation is left unattributed.
 4. An observation is attributed only when exactly one compatible declared device exists in that segment.
 5. Observations with zero compatible devices or ambiguous attribution are retained under `unmatched_observations`.
@@ -162,7 +163,7 @@ No S7 or MMS verification is emitted from a device declaration, port number, ext
 
 `compare` reads one Compose YAML document and at least one observation file. The required `--segment` argument is the Compose network name represented by those files. IP and MAC attribution always includes this network.
 
-Compose supplies service names and network attachments. Static address records feed the matcher and appear in each comparison row as `topology_addresses`. Services without a concrete static address appear in `unaddressed_topology`. For dual-stack attachments the current model keeps IPv4 when both addresses are present. Compose environment values, volume configuration, and Docker runtime state are outside the import contract. The command reads the file as supplied, without Compose merge or variable interpolation.
+Compose supplies service names and network attachments. Static address records feed the matcher and appear in each comparison row as `topology_addresses`. Services without a concrete static address appear in `unaddressed_topology`. For dual-stack attachments, `topology_addresses.ip` carries IPv4 and `topology_addresses.ipv6` carries IPv6. IPv6-only attachments keep their address in `ip`. Explicit role and protocol metadata is also retained for services without a static address. Compose environment values, volume configuration, and Docker runtime state are outside the import contract. The command reads the file as supplied, without Compose merge or variable interpolation.
 
 To declare a device role and expected protocols, add optional service metadata:
 
@@ -189,7 +190,7 @@ PCAP and PCAPNG are read as Ethernet capture files. The adapter records ARP send
 
 Zeek input is a saved `conn.log` in JSON Lines format. TCP and UDP entries contribute one directional observation for each endpoint, carrying the Zeek connection ID and service label where present. These labels remain observations. Captured application payloads are excluded from the JSON report. When both PCAP and Zeek inputs are supplied, their evidence rows retain their source and reference. The CLI does not sum them into a packet or connection total.
 
-Pass `--capture-id` when the PCAP and Zeek inputs represent the same capture. The caller supplies this label. It is copied to PCAP and Zeek observations. ARP evidence for an explicit capture ID stays in that capture's segment. Without an ID, a single-PCAP comparison retains local ARP attribution within that input.
+Pass `--capture-id` when the PCAP and Zeek inputs represent the same capture. The caller supplies this label. It is copied to PCAP and Zeek observations. ARP evidence for an explicit capture ID stays in that capture's segment. Without an ID, a single-PCAP comparison retains local ARP attribution within that input. Repeat the source flags for multiple files in one segment. Separate file scopes prevent reference collisions and cross-capture ARP attribution. An explicit capture ID requires at most one PCAP and one Zeek file.
 
 ## Directional Flow Summary
 
