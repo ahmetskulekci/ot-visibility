@@ -41,6 +41,7 @@ Each element of `observations` is an object with the following common fields:
 | `segment` | string | Yes | Segment scope for deduplication and matching. |
 | `source` | string | Yes | Observation source identifier. |
 | `reference` | string | Yes | Observation reference within `source`. |
+| `capture_id` | string | No | Caller-provided identifier for the capture associated with this observation. |
 | `kind` | string | Yes | One of `port`, `arp`, `asset`, `ethernet`, or `flow`. |
 | `ip` | string | Conditional | Valid IPv4 or IPv6 address. |
 | `mac` | string | Conditional | Valid 48-bit MAC address. |
@@ -48,7 +49,7 @@ Each element of `observations` is an object with the following common fields:
 Common constraints:
 
 - Every observation must supply at least one address (`ip` or `mac`).
-- Distinct observations are counted by `(segment, source, reference)`. Exact replay does not add another observation or another verification proof. Inconsistent reuse of `(segment, source, reference)` is an input error. Two distinct frame references remain distinct observations.
+- Distinct observations are counted by segment, source, capture ID (when present), and reference. Exact replay preserves the existing observation and verification proof. Reusing the same key with different data is an input error. Two distinct frame references remain distinct observations.
 
 Kind-specific fields and semantics:
 
@@ -131,7 +132,7 @@ Each entry in `devices` contains:
 
 Each observation row retains:
 
-- `segment`, `source`, `reference`, `kind`
+- `segment`, `source`, `reference`, `kind`, and `capture_id` when present
 - `ip` and `mac`, when present in the input observation
 - `port` and `label` for `port` observations
 - The allowlisted inventory metadata for `asset` observations, when present
@@ -145,7 +146,7 @@ Input packet bytes (`frame_hex`) are never printed in the output.
 Each entry in `verified_protocols` contains:
 
 - `protocol`: `"GOOSE"`
-- `evidence`: array of objects with `source` and `reference`, ordered by `(segment, source, reference)`
+- `evidence`: array of objects with `source`, `reference`, and `capture_id` when present
 
 No S7 or MMS verification is emitted from a device declaration, port number, external label, or bare EtherType.
 
@@ -183,6 +184,8 @@ The AtomICS adapter emits a host observation and one port observation per report
 | `not_in_export` | A topology entry on the selected network had no matching observation in the supplied files. |
 | `outside_export_segment` | The topology entry is attached to a different network. |
 
-PCAP and PCAPNG are read as Ethernet capture files. The adapter records ARP sender addresses, GOOSE frames, and TCP or UDP endpoints. TCP or UDP evidence is grouped by endpoint and transport tuple within the input capture. Eligible GOOSE frames can be attributed by an unambiguous IP/MAC pair from ARP in the same capture. Such rows carry `attribution: same_capture_arp`. A configured MAC or conflicting ARP evidence takes precedence over inference.
+PCAP and PCAPNG are read as Ethernet capture files. The adapter records ARP sender addresses, GOOSE frames, and TCP or UDP endpoints. TCP or UDP evidence is grouped by endpoint and transport tuple within the input capture. Eligible GOOSE frames can be attributed by an unambiguous IP/MAC pair from ARP in the same segment and capture. Such rows carry `attribution: same_capture_arp`. A configured MAC or conflicting ARP evidence takes precedence over inference.
 
 Zeek input is a saved `conn.log` in JSON Lines format. TCP and UDP entries contribute one directional observation for each endpoint, carrying the Zeek connection ID and service label where present. These labels remain observations. Captured application payloads are excluded from the JSON report. When both PCAP and Zeek inputs are supplied, their evidence rows retain their source and reference. The CLI does not sum them into a packet or connection total.
+
+Pass `--capture-id` when the PCAP and Zeek inputs represent the same capture. The caller supplies this label. It is copied to PCAP and Zeek observations. ARP evidence for an explicit capture ID stays in that capture's segment. Without an ID, a single-PCAP comparison retains local ARP attribution within that input.

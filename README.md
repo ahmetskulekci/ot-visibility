@@ -40,10 +40,11 @@ AtomICS port labels, including a TCP 102 S7 label, remain observations. To work 
   --compose path/to/compose.yaml \
   --pcap path/to/traffic.pcapng \
   --zeek path/to/conn.log \
-  --segment station
+  --segment station \
+  --capture-id station-observation-01
 ```
 
-Pass `--atomics`, `--pcap`, or `--zeek` in any combination. Point them at observations from the same segment. Zeek input is `conn.log` in JSON Lines format. The report preserves PCAP and Zeek as separate evidence sources even when Zeek processed the same capture. See the [adapter contract](docs/evidence.md#saved-observation-adapters) for input fields and Compose metadata.
+Use `--capture-id` to label a PCAP and the Zeek log made from that capture. Each source keeps its own evidence rows. Pass `--atomics`, `--pcap`, or `--zeek` in any combination. Point them at observations from the same segment. Zeek input is `conn.log` in JSON Lines format. The report preserves PCAP and Zeek as separate evidence sources even when Zeek processed the same capture. See the [adapter contract](docs/evidence.md#saved-observation-adapters) for input fields and Compose metadata.
 
 ## Synthetic Fixtures and Expected Output
 
