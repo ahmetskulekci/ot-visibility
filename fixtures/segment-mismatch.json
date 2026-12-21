@@ -1,0 +1,22 @@
+{
+  "devices": [
+    {
+      "id": "DEMO-01",
+      "segment": "demo-field",
+      "role": "Demo controller",
+      "ip": "192.0.2.42",
+      "declared_protocols": []
+    }
+  ],
+  "observations": [
+    {
+      "segment": "demo-monitor",
+      "source": "synthetic-port-scan",
+      "reference": "port-demo-01",
+      "ip": "192.0.2.42",
+      "kind": "port",
+      "port": 102,
+      "label": "synthetic"
+    }
+  ]
+}

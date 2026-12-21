@@ -29,6 +29,7 @@ These bundled fixtures are synthetic test inputs and are separate from any live 
 | `fixtures/d03.json` | Open TCP 102 with an external S7 label, a valid untagged GOOSE Ethernet frame, and a bare GOOSE EtherType (`0x88b8`) entry | Matched records appear in `observed_traffic`. Only the valid GOOSE frame emits `GOOSE` in `verified_protocols`. The TCP 102 S7 label and the bare EtherType entry remain observations. |
 | `fixtures/hes-ied.json` | Synthetic untagged GOOSE Ethernet frame | Matched record appears in `observed_traffic` and emits `GOOSE` in `verified_protocols`. |
 | `fixtures/e02.json` | ARP IP/MAC observation | Matched record appears in `observed_traffic` with `verified_protocols` empty. |
+| `fixtures/segment-mismatch.json` | A port observation for the declared device's IP in a different segment | One record in `unmatched_observations` and empty `observed_traffic` for the device. |
 
 Expected JSON output structure:
 
@@ -67,7 +68,46 @@ Expected JSON output structure:
 ```
 
 - Each observed record also retains any observed `ip` or `mac` field plus its kind-specific fields (`port` and `label` for `port`, `ethertype` for `ethernet`). Raw `frame_hex` bytes are omitted from output.
-- Across the three synthetic fixtures, `verified_protocols` records `GOOSE` only for validated untagged Ethernet GOOSE frames in `fixtures/d03.json` and `fixtures/hes-ied.json`. The TCP 102 external S7 label, bare EtherType record, and `fixtures/e02.json` ARP record stay in `observed_traffic`.
+- Across the synthetic fixtures, `verified_protocols` records `GOOSE` only for validated untagged Ethernet GOOSE frames in `fixtures/d03.json` and `fixtures/hes-ied.json`. The TCP 102 external S7 label, bare EtherType record, and `fixtures/e02.json` ARP record stay in `observed_traffic`.
+
+### Segment mismatch
+
+The invented device `DEMO-01` declares the documentation IP `192.0.2.42` in `demo-field`. The port observation reports the same IP in `demo-monitor`. Address matching is scoped to the segment, so the device has empty `observed_traffic` and the report contains exactly one unmatched observation.
+
+After installing the CLI using the Quickstart, run:
+
+```sh
+.venv/bin/ot-visibility analyze fixtures/segment-mismatch.json
+```
+
+The command produces:
+
+```json
+{
+  "schema_version": 1,
+  "devices": [
+    {
+      "id": "DEMO-01",
+      "segment": "demo-field",
+      "expected_role": "Demo controller",
+      "declared_protocols": [],
+      "observed_traffic": [],
+      "verified_protocols": []
+    }
+  ],
+  "unmatched_observations": [
+    {
+      "segment": "demo-monitor",
+      "source": "synthetic-port-scan",
+      "reference": "port-demo-01",
+      "kind": "port",
+      "ip": "192.0.2.42",
+      "port": 102,
+      "label": "synthetic"
+    }
+  ]
+}
+```
 
 ## Evidence Separation
 
