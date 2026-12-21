@@ -112,7 +112,7 @@ def compare(compose_path, atomics_path, segment, pcap_path=None, zeek_path=None,
     report["unaddressed_topology"] = topology["unaddressed"]
     declared_addresses = {
         (device["segment"], device["id"]): {
-            field: device[field] for field in ("ip", "mac") if field in device
+            field: device[field] for field in ("ip", "ipv6", "mac") if field in device
         }
         for device in topology["devices"]
     }

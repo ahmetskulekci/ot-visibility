@@ -113,7 +113,9 @@ class ComposeTests(unittest.TestCase):
                 networks: {west: {mac_address: "$NETWORK_MAC"}}
         """)
         dual, fallback, east, west = result["devices"]
-        self.assertEqual((dual["ip"], dual["mac"]), ("192.0.2.9", "02:00:00:00:00:09"))
+        self.assertEqual((dual["ip"], dual["ipv6"], dual["mac"]), (
+            "192.0.2.9", "2001:db8::9", "02:00:00:00:00:09",
+        ))
         self.assertEqual(fallback["mac"], "02:00:00:00:00:03")
         self.assertEqual((east["ip"], east["mac"]), ("2001:db8::10", "02:00:00:00:00:10"))
         self.assertEqual(west["ip"], "192.0.2.10")

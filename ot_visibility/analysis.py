@@ -93,6 +93,22 @@ def _addresses(row):
     return addresses
 
 
+def _device_addresses(row):
+    addresses = _addresses(row)
+    if "ipv6" in row:
+        value = _string(row["ipv6"], "ipv6")
+        try:
+            ipv6 = ip_address(value)
+        except ValueError as error:
+            raise InputError("ipv6 must be an IPv6 address") from error
+        if ipv6.version != 6:
+            raise InputError("ipv6 must be an IPv6 address")
+        if "ip" not in addresses or addresses["ip"].version != 4:
+            raise InputError("ipv6 requires an IPv4 address in ip")
+        addresses["ipv6"] = ipv6
+    return addresses
+
+
 def _uint16(row, field):
     value = row.get(field)
     if type(value) is not int or not 0 <= value <= 0xFFFF:
@@ -160,7 +176,7 @@ def _observation_key(row, segment):
     return segment, source, capture_id, reference
 
 
-def _collect(path, fixture, field, records, get_key):
+def _collect(path, fixture, field, records, get_key, get_addresses):
     rows = fixture.get(field)
     if not isinstance(rows, list):
         raise InputError(f"{path}: {field} must be an array")
@@ -170,7 +186,7 @@ def _collect(path, fixture, field, records, get_key):
             if not isinstance(row, dict):
                 raise InputError("expected an object")
             segment = _string(row.get("segment"), "segment")
-            addresses = _addresses(row)
+            addresses = get_addresses(row)
             key = get_key(row, segment)
             if key in records:
                 previous, _ = records[key]
@@ -191,14 +207,19 @@ def _match(segment, observed_addresses, address_index, devices):
     if len(hits) == 2 and all(hits) and hits[0].isdisjoint(hits[1]):
         return None
 
+    ip = observed_addresses.get("ip")
+    mac = observed_addresses.get("mac")
+    ip_field = "ipv6" if ip is not None and ip.version == 6 else "ip"
     compatible = []
     for key in set().union(*hits):
         _, declared_addresses = devices[key]
-        if all(
-            declared_addresses.get(field, address) == address
-            for field, address in observed_addresses.items()
-        ):
-            compatible.append(key)
+        # A single-stack declaration still constrains a candidate found by MAC.
+        declared_ip = declared_addresses.get(ip_field, declared_addresses.get("ip", ip))
+        if ip is not None and declared_ip != ip:
+            continue
+        if mac is not None and declared_addresses.get("mac", mac) != mac:
+            continue
+        compatible.append(key)
     return compatible[0] if len(compatible) == 1 else None
 
 
@@ -238,8 +259,8 @@ def analyze_sources(sources, *, same_pcap=False):
     devices = {}
     observations = {}
     for path, fixture in sources:
-        _collect(path, fixture, "devices", devices, _device_key)
-        _collect(path, fixture, "observations", observations, _observation_key)
+        _collect(path, fixture, "devices", devices, _device_key, _device_addresses)
+        _collect(path, fixture, "observations", observations, _observation_key, _addresses)
 
     address_index = defaultdict(set)
     device_rows = {}

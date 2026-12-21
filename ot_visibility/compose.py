@@ -58,7 +58,7 @@ def _attachments(service):
 def _declarations(service):
     extension = service.get("x-ot-visibility")
     if extension is None:
-        return "unknown", []
+        return {}
     declaration = _mapping(extension, "x-ot-visibility")
     role = declaration.get("role", "unknown")
     protocols = declaration.get("protocols", [])
@@ -66,7 +66,12 @@ def _declarations(service):
         raise InputError("x-ot-visibility role must be a string")
     if not isinstance(protocols, list) or any(not isinstance(p, str) for p in protocols):
         raise InputError("x-ot-visibility protocols must be a list of strings")
-    return role, protocols
+    metadata = {}
+    if "role" in declaration:
+        metadata["role"] = role
+    if "protocols" in declaration:
+        metadata["declared_protocols"] = protocols
+    return metadata
 
 
 def _static_ip(value, version):
@@ -86,11 +91,7 @@ def _static_mac(value):
 
 
 def load_compose(path: Path) -> dict:
-    """Return Compose devices, unaddressed attachments and logical segments.
-
-    The PoC has one IP field per device and segment. For dual-stack attachments,
-    prefer a usable static IPv4 address and fall back to static IPv6.
-    """
+    """Return Compose devices, unaddressed attachments and logical segments."""
     project = _mapping(_read_yaml(path), "Compose document")
     services = _mapping(project.get("services", {}), "services")
     networks = _mapping(project.get("networks", {}), "top-level networks")
@@ -100,30 +101,36 @@ def load_compose(path: Path) -> dict:
 
     for name in sorted(_names(services, "service")):
         service = _mapping(services[name], "service definition")
+        metadata = _declarations(service)
         if "network_mode" in service:
             unaddressed.append({
-                "id": name, "segment": None, "reason": "network_mode has no mapped segment"
+                "id": name, "segment": None, "reason": "network_mode has no mapped segment",
+                **metadata,
             })
             continue
 
         attachments = _attachments(service)
         service_mac = _static_mac(service.get("mac_address")) if len(attachments) == 1 else None
-        role, protocols = _declarations(service)
         segments.update(attachments)
 
         for segment, settings in sorted(attachments.items()):
             settings = {} if settings is None else _mapping(settings, "network attachment")
-            ip = _static_ip(settings.get("ipv4_address"), 4) or _static_ip(
-                settings.get("ipv6_address"), 6
-            )
+            ipv4 = _static_ip(settings.get("ipv4_address"), 4)
+            ipv6 = _static_ip(settings.get("ipv6_address"), 6)
+            ip = ipv4 or ipv6
             mac = _static_mac(settings.get("mac_address")) or service_mac
             row = {"id": name, "segment": segment}
             if ip is None and mac is None:
-                unaddressed.append(dict(row, reason="no usable static IP or MAC address"))
+                unaddressed.append(dict(row, reason="no usable static IP or MAC address", **metadata))
                 continue
-            row.update(role=role, declared_protocols=list(protocols))
+            row.update(
+                role=metadata.get("role", "unknown"),
+                declared_protocols=list(metadata.get("declared_protocols", [])),
+            )
             if ip is not None:
                 row["ip"] = ip
+            if ipv4 is not None and ipv6 is not None:
+                row["ipv6"] = ipv6
             if mac is not None:
                 row["mac"] = mac
             devices.append(row)
