@@ -1,10 +1,11 @@
-"""Read-only recognition of untagged Ethernet GOOSE fixture frames."""
+"""Read-only recognition of Ethernet GOOSE frames."""
 
 from binascii import unhexlify
 
 
 _GOOSE_ETHERTYPE = 0x88B8
 _ETHERNET_HEADER_SIZE = 14
+_VLAN_ETHERTYPE = 0x8100
 _GOOSE_HEADER_SIZE = 8
 _MANDATORY_TAGS = (0x80, 0x81, 0x82, *range(0x84, 0x8B), 0xAB)
 
@@ -94,12 +95,17 @@ def verifies_goose(frame_hex, source_mac, ethertype):
     except ValueError:
         return False
 
-    if len(frame) < _ETHERNET_HEADER_SIZE + _GOOSE_HEADER_SIZE:
+    offset = _ETHERNET_HEADER_SIZE
+    if len(frame) < offset + _GOOSE_HEADER_SIZE or frame[6:12] != source_mac:
         return False
-    if frame[6:12] != source_mac or int.from_bytes(frame[12:14], "big") != ethertype:
+    if int.from_bytes(frame[12:14], "big") == _VLAN_ETHERTYPE:
+        offset += 4
+    if len(frame) < offset + _GOOSE_HEADER_SIZE:
+        return False
+    if int.from_bytes(frame[offset - 2:offset], "big") != ethertype:
         return False
 
-    goose = frame[_ETHERNET_HEADER_SIZE:]
+    goose = frame[offset:]
     if int.from_bytes(goose[2:4], "big") != len(goose):
         return False
     return _valid_apdu(goose[_GOOSE_HEADER_SIZE:])

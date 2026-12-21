@@ -3,6 +3,7 @@
 from collections import defaultdict
 from ipaddress import ip_address
 import json
+from math import isfinite
 import re
 
 from .goose import verifies_goose
@@ -23,6 +24,7 @@ _OBSERVED_FIELDS = {
     "arp": (),
     "asset": ("hostname", "vendor", "first_seen", "last_seen", "sources", "services_protocols", "versioning"),
     "ethernet": ("ethertype",),
+    "flow": ("peer_ip", "transport", "local_port", "peer_port", "flow_id", "service"),
 }
 
 
@@ -124,8 +126,28 @@ def _observation_key(row, segment):
         _uint16(row, "ethertype")
         if "frame_hex" in row:
             _string(row["frame_hex"], "frame_hex")
+    elif kind == "flow":
+        try:
+            ip_address(_string(row.get("peer_ip"), "peer_ip"))
+        except ValueError as error:
+            raise InputError("peer_ip must be an IPv4 or IPv6 address") from error
+        if row.get("transport") not in ("tcp", "udp"):
+            raise InputError("transport must be tcp or udp")
+        _uint16(row, "local_port")
+        _uint16(row, "peer_port")
+        for field in ("flow_id", "service"):
+            if field in row:
+                _string(row[field], field)
     else:
-        raise InputError("kind must be port, arp, asset or ethernet")
+        raise InputError("kind must be port, arp, asset, ethernet or flow")
+    if "timestamp" in row:
+        timestamp = row["timestamp"]
+        if (
+            type(timestamp) not in (int, float)
+            or timestamp < 0
+            or (type(timestamp) is float and not isfinite(timestamp))
+        ):
+            raise InputError("timestamp must be a finite, nonnegative number")
     return segment, source, reference
 
 
@@ -171,12 +193,35 @@ def _match(segment, observed_addresses, address_index, devices):
     return compatible[0] if len(compatible) == 1 else None
 
 
+def _pcap_arp_attribution(observations, address_index, devices):
+    """Link a captured MAC only when same-segment ARP evidence is unambiguous."""
+    ips_by_mac = defaultdict(set)
+    macs_by_ip = defaultdict(set)
+    for (segment, source, _), (observation, addresses) in observations.items():
+        if source == "pcap" and observation["kind"] == "arp":
+            ip, mac = addresses["ip"], addresses["mac"]
+            ips_by_mac[segment, mac].add(ip)
+            macs_by_ip[segment, ip].add(mac)
+
+    matches = {}
+    for (segment, mac), ips in ips_by_mac.items():
+        if len(ips) != 1 or (segment, mac) in address_index:
+            continue
+        ip, = ips
+        if len(macs_by_ip[segment, ip]) != 1:
+            continue
+        key = _match(segment, {"ip": ip, "mac": mac}, address_index, devices)
+        if key is not None:
+            matches[segment, mac] = key
+    return matches
+
+
 def analyze(paths):
     """Return the stable report for the supplied fixture paths."""
     return analyze_sources((path, _read_fixture(path)) for path in paths)
 
 
-def analyze_sources(sources):
+def analyze_sources(sources, *, same_pcap=False):
     """Compare normalized device declarations and observations."""
     devices = {}
     observations = {}
@@ -199,16 +244,21 @@ def analyze_sources(sources):
             "verified_protocols": [],
         }
 
+    arp_attribution = _pcap_arp_attribution(observations, address_index, devices) if same_pcap else {}
     unmatched = []
     goose_evidence = defaultdict(list)
     for (segment, source, reference), (observation, addresses) in sorted(
         observations.items()
     ):
         kind = observation["kind"]
-        fields = ("segment", "source", "reference", "kind", *_ADDRESS_FIELDS)
+        fields = ("segment", "source", "reference", "kind", "timestamp", *_ADDRESS_FIELDS)
         fields += _OBSERVED_FIELDS[kind]
         evidence = {field: observation[field] for field in fields if field in observation}
         key = _match(segment, addresses, address_index, devices)
+        if key is None and source == "pcap" and kind == "ethernet" and "ip" not in addresses:
+            key = arp_attribution.get((segment, addresses.get("mac")))
+            if key is not None:
+                evidence["attribution"] = "same_capture_arp"
         if key is None:
             unmatched.append(evidence)
             continue

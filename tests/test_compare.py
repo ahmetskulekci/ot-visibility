@@ -1,5 +1,6 @@
 import importlib.util
 import json
+from ipaddress import ip_address
 from pathlib import Path
 import subprocess
 import sys
@@ -80,3 +81,69 @@ class CompareTests(unittest.TestCase):
         self.assertEqual(result.returncode, 2)
         self.assertEqual(result.stdout, b"")
         self.assertIn(b"unknown Compose network", result.stderr)
+
+    @unittest.skipUnless(importlib.util.find_spec("dpkt"), "install the pcap extra")
+    def test_pcap_arp_connects_single_tagged_goose_and_zeek_stays_observational(self):
+        import dpkt
+
+        fixture = json.loads((ROOT / "fixtures/d03.json").read_text())
+        original = next(row for row in fixture["observations"] if "frame_hex" in row)
+        frame = bytes.fromhex(original["frame_hex"])
+        mac = frame[6:12]
+        tagged = frame[:12] + bytes.fromhex("81000001") + frame[12:]
+        arp = dpkt.arp.ARP(op=1, sha=mac, spa=ip_address("192.0.2.50").packed,
+                           tha=bytes(6), tpa=ip_address("192.0.2.62").packed)
+        arp_frame = dpkt.ethernet.Ethernet(dst=b"\xff" * 6, src=mac, type=0x0806, data=arp)
+        with TemporaryDirectory() as directory:
+            temporary = Path(directory)
+            compose = temporary / "compose.yaml"
+            pcap = temporary / "frames.pcap"
+            zeek = temporary / "conn.log"
+            compose.write_text(COMPOSE, encoding="utf-8")
+            zeek.write_text(json.dumps({
+                "uid": "fixture-uid", "ts": 1, "proto": "tcp", "service": "s7",
+                "id.orig_h": "192.0.2.62", "id.orig_p": 32000,
+                "id.resp_h": "192.0.2.50", "id.resp_p": 102,
+            }), encoding="utf-8")
+            with pcap.open("wb") as stream:
+                writer = dpkt.pcap.Writer(stream)
+                writer.writepkt(bytes(arp_frame), ts=1)
+                writer.writepkt(tagged, ts=2)
+            result = subprocess.run(
+                [sys.executable, "-B", "-m", "ot_visibility", "compare", "--compose", str(compose),
+                 "--pcap", str(pcap), "--zeek", str(zeek), "--segment", "station"],
+                cwd=ROOT,
+                capture_output=True,
+            )
+        self.assertEqual(result.returncode, 0, result.stderr.decode())
+        report = json.loads(result.stdout)
+        relay = next(row for row in report["devices"] if row["id"] == "relay")
+        self.assertEqual([p["protocol"] for p in relay["verified_protocols"]], ["GOOSE"])
+        self.assertEqual({o["kind"] for o in relay["observed_traffic"]}, {"arp", "ethernet", "flow"})
+        ethernet = next(o for o in relay["observed_traffic"] if o["kind"] == "ethernet")
+        self.assertEqual(ethernet["attribution"], "same_capture_arp")
+        self.assertNotIn("frame_hex", ethernet)
+
+    def test_conflicting_arp_claims_do_not_attribute_a_mac_only_frame(self):
+        from ot_visibility.analysis import analyze_sources
+
+        first = "02:00:00:00:00:01"
+        second = "02:00:00:00:00:02"
+        address = "192.0.2.50"
+        observations = [
+            {"source": "pcap", "segment": "station", "reference": ref,
+             "kind": "arp", "ip": address, "mac": mac}
+            for ref, mac in (("arp1", first), ("arp2", second))
+        ]
+        observations.append({
+            "source": "pcap", "segment": "station", "reference": "ethernet1",
+            "kind": "ethernet", "ethertype": 0x88B8, "mac": first,
+        })
+        report = analyze_sources([("fixture", {
+            "devices": [{"id": "relay", "segment": "station", "ip": address,
+                         "role": "Relay", "declared_protocols": []}],
+            "observations": observations,
+        })], same_pcap=True)
+        self.assertEqual(
+            [row["reference"] for row in report["unmatched_observations"]], ["ethernet1"]
+        )

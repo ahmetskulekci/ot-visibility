@@ -128,7 +128,7 @@ class PcapTest(unittest.TestCase):
             "packet[8].ethernet", "packet[9].flow.src", "packet[9].flow.dst",
         ])
         self.assertEqual(observations[0]["frame_hex"], vlan.hex())
-        self.assertFalse(verifies_goose(observations[0]["frame_hex"], _SOURCE, 0x88B8))
+        self.assertTrue(verifies_goose(observations[0]["frame_hex"], _SOURCE, 0x88B8))
 
     def test_classic_big_endian_nanoseconds(self):
         frame = _flow(_IPV4, 6)
