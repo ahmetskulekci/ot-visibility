@@ -111,15 +111,20 @@ class CompareTests(unittest.TestCase):
                 writer.writepkt(tagged, ts=2)
             result = subprocess.run(
                 [sys.executable, "-B", "-m", "ot_visibility", "compare", "--compose", str(compose),
-                 "--pcap", str(pcap), "--zeek", str(zeek), "--segment", "station"],
+                 "--pcap", str(pcap), "--zeek", str(zeek), "--segment", "station",
+                 "--capture-id", "station-session"],
                 cwd=ROOT,
                 capture_output=True,
             )
         self.assertEqual(result.returncode, 0, result.stderr.decode())
         report = json.loads(result.stdout)
         relay = next(row for row in report["devices"] if row["id"] == "relay")
-        self.assertEqual([p["protocol"] for p in relay["verified_protocols"]], ["GOOSE"])
+        goose, = relay["verified_protocols"]
+        self.assertEqual(goose["protocol"], "GOOSE")
+        self.assertEqual({proof["capture_id"] for proof in goose["evidence"]}, {"station-session"})
         self.assertEqual({o["kind"] for o in relay["observed_traffic"]}, {"arp", "ethernet", "flow"})
+        self.assertEqual({o["source"] for o in relay["observed_traffic"]}, {"pcap", "zeek"})
+        self.assertEqual({o["capture_id"] for o in relay["observed_traffic"]}, {"station-session"})
         ethernet = next(o for o in relay["observed_traffic"] if o["kind"] == "ethernet")
         self.assertEqual(ethernet["attribution"], "same_capture_arp")
         self.assertNotIn("frame_hex", ethernet)
@@ -147,3 +152,43 @@ class CompareTests(unittest.TestCase):
         self.assertEqual(
             [row["reference"] for row in report["unmatched_observations"]], ["ethernet1"]
         )
+
+
+    def test_arp_inference_stays_in_its_capture_when_references_recur(self):
+        from ot_visibility.analysis import analyze_sources
+
+        ip = "192.0.2.50"
+        mac = "02:00:00:00:00:01"
+        frame = {
+            "source": "pcap", "segment": "station", "reference": "packet[1].ethernet",
+            "kind": "ethernet", "ethertype": 0x88B8, "mac": mac,
+        }
+        observations = [
+            {"source": "pcap", "segment": "station", "reference": "packet[2].arp",
+             "kind": "arp", "ip": ip, "mac": mac, "capture_id": "first"},
+            {**frame, "capture_id": "first"},
+            {**frame, "capture_id": "second"},
+            frame,
+        ]
+        report = analyze_sources([("fixture", {
+            "devices": [{"id": "relay", "segment": "station", "ip": ip,
+                         "role": "Relay", "declared_protocols": []}],
+            "observations": observations,
+        })])
+        relay, = report["devices"]
+        attached, = [row for row in relay["observed_traffic"] if row["kind"] == "ethernet"]
+        self.assertEqual(attached["capture_id"], "first")
+        self.assertEqual(attached["attribution"], "same_capture_arp")
+        self.assertEqual(
+            [row.get("capture_id") for row in report["unmatched_observations"]],
+            [None, "second"],
+        )
+
+    def test_capture_id_requires_a_nonempty_label_and_a_capture_source(self):
+        from ot_visibility.__main__ import compare
+        from ot_visibility.analysis import InputError
+
+        with self.assertRaisesRegex(InputError, "capture_id must be a nonempty"):
+            compare(None, None, "station", pcap_path=Path("unused"), capture_id=" ")
+        with self.assertRaisesRegex(InputError, "requires --pcap or --zeek"):
+            compare(None, Path("unused"), "station", capture_id="orphan")

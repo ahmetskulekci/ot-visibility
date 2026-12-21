@@ -5,10 +5,16 @@ import json
 from pathlib import Path
 import sys
 
-from .analysis import InputError, analyze, analyze_sources
+from .analysis import InputError, analyze, analyze_sources, validate_capture_id
 
 
-def compare(compose_path, atomics_path, segment, pcap_path=None, zeek_path=None):
+def compare(compose_path, atomics_path, segment, pcap_path=None, zeek_path=None, capture_id=None):
+    if capture_id is not None:
+        validate_capture_id(capture_id)
+        if pcap_path is None and zeek_path is None:
+            raise InputError("--capture-id requires --pcap or --zeek")
+
+    capture_sources = []
     try:
         from .compose import load_compose
     except ModuleNotFoundError as error:
@@ -33,11 +39,16 @@ def compare(compose_path, atomics_path, segment, pcap_path=None, zeek_path=None)
                 raise
             raise InputError("PCAP support requires pip install '.[pcap]'") from error
 
-        sources.append((pcap_path, {"devices": [], "observations": load_pcap(pcap_path, segment)}))
+        capture_sources.append((pcap_path, load_pcap(pcap_path, segment)))
     if zeek_path is not None:
         from .zeek import load_zeek
 
-        sources.append((zeek_path, {"devices": [], "observations": load_zeek(zeek_path, segment)}))
+        capture_sources.append((zeek_path, load_zeek(zeek_path, segment)))
+    for path, observations in capture_sources:
+        if capture_id is not None:
+            for observation in observations:
+                observation["capture_id"] = capture_id
+        sources.append((path, {"devices": [], "observations": observations}))
     if len(sources) == 1:
         raise InputError("provide at least one of --atomics, --pcap or --zeek")
 
@@ -75,13 +86,18 @@ def main():
         "--segment", required=True, metavar="NETWORK",
         help="logical Compose network represented by the observation files",
     )
+    compare_parser.add_argument(
+        "--capture-id", metavar="ID", help="label for the capture shared by the PCAP and Zeek inputs",
+    )
     args = parser.parse_args()
 
     try:
         if args.command == "analyze":
             report = analyze(args.files)
         else:
-            report = compare(args.compose, args.atomics, args.segment, args.pcap, args.zeek)
+            report = compare(
+                args.compose, args.atomics, args.segment, args.pcap, args.zeek, args.capture_id,
+            )
     except InputError as error:
         parser.exit(2, f"{parser.prog}: {error}\n")
 
