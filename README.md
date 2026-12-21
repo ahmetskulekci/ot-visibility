@@ -69,6 +69,45 @@ Expected JSON output structure:
 - Each observed record also retains any observed `ip` or `mac` field plus its kind-specific fields (`port` and `label` for `port`, `ethertype` for `ethernet`). Raw `frame_hex` bytes are omitted from output.
 - Across the three synthetic fixtures, `verified_protocols` records `GOOSE` only for validated untagged Ethernet GOOSE frames in `fixtures/d03.json` and `fixtures/hes-ied.json`. The TCP 102 external S7 label, bare EtherType record, and `fixtures/e02.json` ARP record stay in `observed_traffic`.
 
+### Why a known IP can be unmatched
+
+Save this synthetic input as `segment-mismatch.json`. The meter is declared in
+`east`, but the observation of the same IP comes from `west`.
+
+```json
+{
+  "devices": [
+    {"id": "meter-7", "segment": "east", "role": "meter",
+     "ip": "192.0.2.7", "declared_protocols": []}
+  ],
+  "observations": [
+    {"segment": "west", "source": "fixture", "reference": "sample-1",
+     "ip": "192.0.2.7", "kind": "port", "port": 102, "label": "example"}
+  ]
+}
+```
+
+```sh
+ot-visibility analyze segment-mismatch.json
+```
+
+The analyzer matches addresses within a segment. The meter's traffic list
+stays empty and the report keeps the single observation separately:
+
+```json
+{
+  "devices": [
+    {"id": "meter-7", "segment": "east", "observed_traffic": []}
+  ],
+  "unmatched_observations": [
+    {"segment": "west", "reference": "sample-1", "ip": "192.0.2.7"}
+  ]
+}
+```
+
+This excerpt omits unrelated fields. Change only the observation's segment
+to `east` and rerun the command to see it move into `observed_traffic`.
+
 ## Evidence Separation
 
 The analyzer keeps three layers distinct in every report:
