@@ -9,6 +9,10 @@ description = "Offline CLI for comparing OT topology, traffic observations, and 
 readme = "README.md"
 requires-python = ">=3.12"
 
+[project.optional-dependencies]
+compose = ["PyYAML>=6.0.2,<7"]
+pcap = ["dpkt>=1.9.8,<2"]
+
 [project.scripts]
 ot-visibility = "ot_visibility.__main__:main"
 

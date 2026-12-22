@@ -1,3 +1,4 @@
+import importlib.util
 import json
 from pathlib import Path
 import subprocess
@@ -150,3 +151,35 @@ class CliAcceptanceTests(unittest.TestCase):
         self.assertEqual(result.returncode, 2)
         self.assertIn(b"conflicting reuse of record key", result.stderr)
         self.assertEqual(result.stdout, b"")
+
+    def assert_compare_missing_dependency(self, module, message):
+        compose = self.fixture({
+            "services": {"relay": {"networks": ["station"]}},
+            "networks": {"station": {}},
+        }, name="compose.yaml")
+        # A None entry makes Python reject the import even when the package is installed.
+        script = """\
+import runpy
+import sys
+
+sys.modules[sys.argv.pop(1)] = None
+runpy.run_module("ot_visibility", run_name="__main__", alter_sys=True)
+"""
+        result = subprocess.run(
+            [sys.executable, "-B", "-c", script, module, "compare",
+             "--compose", str(compose), "--pcap", str(self.directory / "capture.pcap"),
+             "--segment", "station"],
+            cwd=FIXTURES.parent,
+            capture_output=True,
+        )
+        self.assertEqual(result.returncode, 2, result.stderr.decode())
+        self.assertEqual(result.stdout, b"")
+        self.assertIn(message, result.stderr)
+        self.assertNotIn(b"Traceback", result.stderr)
+
+    def test_compare_requires_pyyaml(self):
+        self.assert_compare_missing_dependency("yaml", b"Compose support requires pip install '.[compose]'")
+
+    @unittest.skipUnless(importlib.util.find_spec("yaml"), "install the compose extra")
+    def test_compare_requires_dpkt_for_pcap(self):
+        self.assert_compare_missing_dependency("dpkt", b"PCAP support requires pip install '.[pcap]'")

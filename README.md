@@ -1,6 +1,6 @@
 # OT Visibility
 
-Offline Python CLI that separates declared device topology, observed traffic, and protocol verification. This PoC processes local, synthetic UTF-8 JSON fixtures using the Python standard library, with no live discovery, sockets, external processes, or input mutation.
+Offline Python CLI that separates declared device topology, observed traffic, and protocol verification. Run the fixture analyzer with the Python standard library. The comparison command joins a saved Docker Compose topology with AtomICS, PCAP, and Zeek observations. Both commands read local files.
 
 ## Quickstart
 
@@ -19,6 +19,32 @@ python3 -m venv .venv
 ```
 
 The command writes deterministic UTF-8 JSON to stdout and exits with status `0`. Invalid input exits with status `2` and writes a diagnostic message to stderr.
+
+## Compare Compose with Saved Observations
+
+```sh
+.venv/bin/python -m pip install '.[compose]'
+.venv/bin/ot-visibility compare \
+  --compose path/to/compose.yaml \
+  --atomics path/to/atomics_assets.json \
+  --segment station
+```
+
+Set `--segment` to the logical Compose network represented by the observation files. The report lists matched topology entries, entries absent from those files, and entries on other networks. Services without a static IP or MAC appear under `unaddressed_topology`. A missing observation describes coverage of the input files.
+
+AtomICS port labels, including a TCP 102 S7 label, remain observations. To work with a packet capture and its Zeek connection log:
+
+```sh
+.venv/bin/python -m pip install '.[compose,pcap]'
+.venv/bin/ot-visibility compare \
+  --compose path/to/compose.yaml \
+  --pcap path/to/traffic.pcapng \
+  --zeek path/to/conn.log \
+  --segment station \
+  --capture-id station-observation-01
+```
+
+Use `--capture-id` to label a PCAP and the Zeek log made from that capture. Each source keeps its evidence rows. Device reports also include a directional flow summary that combines matching PCAP and Zeek observations with the same capture ID. Repeat `--atomics`, `--pcap`, or `--zeek` to combine files from the same segment. When a source has multiple files, references remain scoped to each file. Use an explicit capture ID with at most one PCAP and one Zeek file. Zeek input is `conn.log` in JSON Lines format. The report preserves PCAP and Zeek as separate evidence sources even when Zeek processed the same capture. See the [adapter contract](docs/evidence.md#saved-observation-adapters) for input fields and Compose metadata.
 
 ## Synthetic Fixtures and Expected Output
 
@@ -75,20 +101,20 @@ The analyzer keeps three layers distinct in every report:
 
 - **Declared topology** records device declarations (`id`, `segment`, `role` reported as `expected_role`, addresses, and `declared_protocols`) taken from input fixtures.
 - **Observed traffic** records `port`, `arp`, and `ethernet` observations matched by exact, segment-scoped addresses. Unmatched or ambiguously attributed observations are kept in `unmatched_observations`. External labels (including an AtomICS S7 label for TCP 102) remain hints, ARP records IP/MAC visibility only, and bare EtherType records remain unverified.
-- **Protocol verification** requires a matched `ethernet` observation containing a canonical, untagged GOOSE frame (`0x88b8`) that passes header and BER APDU validation. No S7 or MMS verification is emitted from declarations, ports, labels, or bare EtherType values.
+- **Protocol verification** requires a matched `ethernet` observation containing a valid Ethernet GOOSE frame (`0x88b8`) that passes header and BER APDU validation. No S7 or MMS verification is emitted from declarations, ports, labels, or bare EtherType values.
 
 See [docs/evidence.md](docs/evidence.md) for the complete fixture schema, matching rules, GOOSE verification rules, and output contract.
 
 ## Testing
 
 ```sh
-python3 -m unittest discover -s tests -v
+# With the Compose extra installed, this includes adapter tests.
+.venv/bin/python -m pip install '.[compose,pcap]'
+.venv/bin/python -m unittest discover -s tests -v
 ```
 
 ## Current Scope
 
-- Offline analysis of local, synthetic UTF-8 JSON fixtures.
-- Python 3.12+ standard library only, with read-only file access and no network or subprocess calls.
-- No direct import of Compose, PCAP, Zeek, or AtomICS disk formats.
-- GOOSE verification supports untagged Ethernet frames with definite short-form BER lengths. VLAN-tagged frames and unsupported BER lengths remain observations.
+- Offline analysis of local fixtures, Compose, AtomICS Asset Register JSON, Ethernet PCAP/PCAPNG and Zeek JSON Lines.
+- GOOSE verification supports untagged and singly 802.1Q-tagged Ethernet frames with minimal definite short-form and long-form BER lengths.
 - No S7 or MMS protocol verification.
